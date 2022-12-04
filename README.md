@@ -1,92 +1,122 @@
-# K8S Deployment Strategies
+Kubernetes deployment strategies
+================================
 
+> In Kubernetes there is few different way to release an application, you have
+to carefully choose the right strategy to make your infrastructure resilient.
 
+- [recreate](recreate/): terminate the old version and release the new one
+- [ramped](ramped/): release a new version on a rolling update fashion, one
+  after the other
+- [blue/green](blue-green/): release a new version alongside the old version
+  then switch traffic
+- [canary](canary/): release a new version to a subset of users, then proceed
+  to a full rollout
+- [a/b testing](ab-testing/): release a new version to a subset of users in a
+  precise way (HTTP headers, cookie, weight, etc.). This doesn’t come out of the
+  box with Kubernetes, it imply extra work to setup a smarter
+  loadbalancing system (Istio, Linkerd, Traeffik, custom nginx/haproxy, etc).
+- [shadow](shadow/): release a new version alongside the old version. Incoming
+  traffic is mirrored to the new version and doesn't impact the
+  response.
+
+![deployment strategy decision diagram](decision-diagram.png)
+
+Before experimenting, checkout the following resources:
+- [CNCF prensentation](https://www.youtube.com/watch?v=1oPhfKye5Pg)
+- [CNCF prensentation slides](https://www.slideshare.net/EtienneTremel/kubernetes-deployment-strategies-cncf-webinar)
+- [Kubernetes deployment strategies](https://container-solutions.com/kubernetes-deployment-strategies/)
+- [Six Strategies for Application Deployment](https://thenewstack.io/deployment-strategies/).
+- [Canary deployment using Istio and Helm](https://github.com/etiennetremel/istio-cross-namespace-canary-release-demo)
+- [Automated rollback of Helm releases based on logs or metrics](https://container-solutions.com/automated-rollback-helm-releases-based-logs-metrics/)
 
 ## Getting started
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
-
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
-
-## Add your files
-
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/ee/gitlab-basics/add-file.html#add-a-file-using-the-command-line) or push an existing Git repository with the following command:
+These examples were created and tested on [Minikube](http://github.com/kubernetes/minikube)
+running with Kubernetes v1.10.0.
 
 ```
-cd existing_repo
-git remote add origin https://gitlab.com/eps_devops/k8s-deployment-strategies.git
-git branch -M main
-git push -uf origin main
+$ minikube start
 ```
 
-## Integrate with your tools
 
-- [ ] [Set up project integrations](https://gitlab.com/eps_devops/k8s-deployment-strategies/-/settings/integrations)
+## Visualizing using Prometheus and Grafana
 
-## Collaborate with your team
+The following steps describe how to setup Prometheus and Grafana to visualize
+the progress and performance of a deployment.
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Automatically merge when pipeline succeeds](https://docs.gitlab.com/ee/user/project/merge_requests/merge_when_pipeline_succeeds.html)
+### Install Helm
 
-## Test and Deploy
+To install Helm, follow the instructions provided on their
+[website](https://github.com/kubernetes/helm/releases).
 
-Use the built-in continuous integration in GitLab.
+### Install Prometheus
 
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/index.html)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing(SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+```
+$ kubectl create namespace monitoring
+$ helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+$ helm repo add kube-state-metrics https://kubernetes.github.io/kube-state-metrics
+$ helm repo update
+$ helm install \
+    --namespace=monitoring \
+    --version=13.2.1 \
+    prometheus \
+    prometheus-community/prometheus
+```
 
-***
+### Install Grafana
 
-# Editing this README
+Create a Kubernetes secret with grafana admin loging
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thank you to [makeareadme.com](https://www.makeareadme.com/) for this template.
+```bash
+cat <<EOF | kubectl apply -n monitoring -f -
+apiVersion: v1
+kind: Secret
+metadata:
+  namespace: monitoring
+  name: grafana-auth
+type: Opaque
+data:
+  admin-user: $(echo -n "admin" | base64 -w0)
+  admin-password: $(echo -n "admin" | base64 -w0)
+EOF
+```
 
-## Suggestions for a good README
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+```
+$ helm repo add grafana https://grafana.github.io/helm-charts
+$ helm repo update
+$ helm install \
+    --namespace=monitoring \
+    --version=6.1.17 \
+    --set=admin.existingSecret=grafana-auth \
+    --set=service.type=NodePort \
+    --set=service.nodePort=32001 \
+    grafana \
+    grafana/grafana
+```
 
-## Name
-Choose a self-explaining name for your project.
+### Setup Grafana
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+Now that Prometheus and Grafana are up and running, you can access Grafana:
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+```
+$ minikube service grafana
+```
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+To login, username: `admin`, password: `admin`.
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+Then you need to connect Grafana to Prometheus, to do so, add a DataSource:
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+```
+Name: prometheus
+Type: Prometheus
+Url: http://prometheus-server
+Access: Server
+```
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+Create a dashboard with a Graph. Use the following query:
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+```
+sum(rate(http_requests_total{app="goprom"}[5m])) by (version)
+```
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
-
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+To have a better overview of the version, add `{{version}}` in the legend field.

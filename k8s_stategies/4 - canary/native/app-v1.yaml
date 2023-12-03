@@ -36,7 +36,7 @@ spec:
     spec:
       containers:
       - name: goprom
-        image: tecpi/goprom
+        image: epsdevops/goprom
         imagePullPolicy: Never
         ports:
         - name: http

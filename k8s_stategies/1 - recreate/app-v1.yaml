@@ -55,7 +55,7 @@ spec:
     spec:
       containers:
       - name: goprom
-        image: epsdevops/goprom
+        image: salahgo/goprom
         # imagePullPolicy: Never
         ports:
         - name: http
